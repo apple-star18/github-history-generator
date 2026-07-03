@@ -27,6 +27,12 @@ def main(def_args=sys.argv[1:]):
     days_after = args.days_after
     if days_after < 0:
         sys.exit('days_after must not be negative')
+    if args.period is not None and args.period < 1:
+        sys.exit('period must be a positive number')
+    if args.period is not None and args.start_date is None:
+        sys.exit('period requires start_date')
+    if args.frequency < 0 or args.frequency > 100:
+        sys.exit('frequency must be between 0 and 100')
     os.mkdir(directory)
     os.chdir(directory)
     run(['git', 'init', '-b', 'main'])
@@ -37,9 +43,8 @@ def main(def_args=sys.argv[1:]):
     if user_email is not None:
         run(['git', 'config', 'user.email', user_email])
 
-    start_date = curr_date.replace(hour=20, minute=0) - timedelta(days_before)
-    for day in (start_date + timedelta(n) for n
-                in range(days_before + days_after)):
+    start_date, period = date_range(args, curr_date)
+    for day in (start_date + timedelta(n) for n in range(period)):
         if (not no_weekends or day.weekday() < 5) \
                 and randint(0, 100) < frequency:
             for commit_time in (day + timedelta(minutes=m)
@@ -71,6 +76,20 @@ def message(date):
     return date.strftime('Contribution: %Y-%m-%d %H:%M')
 
 
+def date_range(args, curr_date):
+    if args.start_date is not None:
+        start_date = datetime.strptime(args.start_date, '%Y-%m-%d')
+        start_date = start_date.replace(hour=20, minute=0, second=0,
+                                        microsecond=0)
+        period = args.period if args.period is not None \
+            else args.days_before + args.days_after
+        return start_date, period
+
+    start_date = curr_date.replace(hour=20, minute=0, second=0,
+                                   microsecond=0) - timedelta(args.days_before)
+    return start_date, args.days_before + args.days_after
+
+
 def contributions_per_day(args):
     max_c = args.max_commits
     if max_c > 20:
@@ -82,7 +101,8 @@ def contributions_per_day(args):
 
 def arguments(argsval):
     parser = argparse.ArgumentParser()
-    parser.add_argument('-nw', '--no_weekends',
+    parser.add_argument('-nw', '--no_weekends', '--no_weekend',
+                        '--no-weekends', '--no-weekend',
                         required=False, action='store_true', default=False,
                         help="""do not commit on weekends""")
     parser.add_argument('-mc', '--max_commits', type=int, default=10,
@@ -97,6 +117,17 @@ def arguments(argsval):
                         script performs commits. If N is specified, the script
                         will commit N%% of days in a year. The default value
                         is 80.""")
+    parser.add_argument('-sd', '--start_date', '--start-date', type=str,
+                        required=False,
+                        help="""Start date for generated commits in YYYY-MM-DD
+                        format. When specified with --period, the script uses
+                        exactly that many calendar days starting from this
+                        date. Commits start at 20:00 on each active day.""")
+    parser.add_argument('-p', '--period', type=int, required=False,
+                        help="""Number of calendar days to generate commits
+                        for, starting from --start_date. For example,
+                        --start_date=2025-01-01 --period=30 considers dates
+                        from 2025-01-01 through 2025-01-30.""")
     parser.add_argument('-r', '--repository', type=str, required=False,
                         help="""A link on an empty non-initialized remote git
                         repository. If specified, the script pushes the changes
